@@ -1,3 +1,5 @@
+pub mod stalker;
+
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
@@ -20,7 +22,7 @@ const MAX_STATE_ONLY_REEVALUATIONS: usize = 16;
 const ENEMY_STARTING_HEALTH: u32 = 2;
 
 /// A demo that can draw its state, advance one round, and react to numbered events.
-pub trait Demo {
+pub trait Demo: 'static {
     /// Draw the current demo state.
     fn render(&self) -> io::Result<()>;
 
@@ -29,19 +31,24 @@ pub trait Demo {
 
     /// Trigger the demo-specific event assigned to a key from `1` through `9`.
     fn trigger_event(&mut self, event: u8);
+
+    /// Create the other available demo.
+    fn switch_demo(&self) -> io::Result<Box<dyn Demo>>;
 }
 
 /// Run a demo with space-to-step and numbered event controls.
-pub fn run_demo(mut demo: impl Demo) -> io::Result<()> {
+pub fn run_demo(demo: impl Demo) -> io::Result<()> {
+    let mut demo: Box<dyn Demo> = Box::new(demo);
     let terminal = RawTerminal::enter()?;
 
     loop {
         clear_screen();
         demo.render()?;
         print!(
-            "\n{} | {} | {}\n",
+            "\n{} | {} | {} | {}\n",
             colorize("Space: next round", "1;36"),
             colorize("1-9: demo event", "1;33"),
+            colorize("d: switch demo", "1;35"),
             colorize("q: quit", "1;31")
         );
         io::stdout().flush()?;
@@ -53,6 +60,7 @@ pub fn run_demo(mut demo: impl Demo) -> io::Result<()> {
             b'q' | b'Q' | 3 => break,
             b' ' | b'\n' | b'\r' => demo.step_round()?,
             b'1'..=b'9' => demo.trigger_event(key - b'0'),
+            b'd' | b'D' => demo = demo.switch_demo()?,
             _ => {}
         }
     }
@@ -197,7 +205,7 @@ fn new_camper_demo() -> io::Result<impl Demo> {
 
 impl<B> Demo for CamperDemo<B>
 where
-    B: FnMut(CamperStatus) -> Option<Vec<CamperBehaviour>>,
+    B: FnMut(CamperStatus) -> Option<Vec<CamperBehaviour>> + 'static,
 {
     fn render(&self) -> io::Result<()> {
         let volatile = self.status.getref_volatile_states();
@@ -386,6 +394,10 @@ where
             }
             Err(message) => self.notice = format!("Event 1: {message}"),
         }
+    }
+
+    fn switch_demo(&self) -> io::Result<Box<dyn Demo>> {
+        Ok(Box::new(stalker::new_stalker_demo()?))
     }
 }
 
