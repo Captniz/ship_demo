@@ -9,7 +9,7 @@ use shared::{IslandId, Round, ShipId};
 
 use super::{
     ActionFeedback, Demo, DemoMapMarkerKind, DemoVisuals, last_action_log, position_text,
-    visuals_for,
+    visuals_for, wind_blocks_direct_course,
 };
 use crate::{
     ship_behaviours::pathfind::pathfind,
@@ -247,8 +247,9 @@ where
         let fixed = self.status.getref_fixed_states().clone();
         let from = volatile.position;
         let mut target = None;
+        let mut route_target = None;
         let mut action = None;
-        let description;
+        let mut description;
 
         match behavior {
             StalkerBehaviour::ChooseIsland => {
@@ -307,6 +308,7 @@ where
                 let coast = hard
                     .target_island
                     .and_then(|island| target_coast(&fixed, &volatile, island));
+                route_target = coast;
                 if let Some(next) = coast.and_then(|coast| {
                     pathfind(
                         &fixed.map,
@@ -356,6 +358,7 @@ where
                     .map(|enemy| enemy.position)
                     .or(hard.target_position);
                 if let Some(enemy) = enemy {
+                    route_target = Some(enemy);
                     if let Some(next) = approach_step(&fixed, &volatile, &hard, enemy) {
                         volatile.position = next;
                         action = Some(Action::Move { to: next });
@@ -399,6 +402,7 @@ where
                         description = format!("bombarded {ship:?}; {hull} hull remaining");
                     }
                 } else if let Some(position) = selected.map(|(_, position)| position) {
+                    route_target = Some(position);
                     if let Some(next) = approach_step(&fixed, &volatile, &hard, position) {
                         volatile.position = next;
                         target = Some(next);
@@ -413,6 +417,18 @@ where
                     description = "target ship is no longer present".to_owned();
                 }
             }
+        }
+
+        if route_target.is_some_and(|destination| {
+            wind_blocks_direct_course(
+                &fixed.map,
+                volatile.round,
+                fixed.weather_seed,
+                from,
+                destination,
+            )
+        }) {
+            description.push_str(" (against the wind; taking an alternate course)");
         }
 
         self.status = StalkerStatus::new(volatile, hard, fixed);

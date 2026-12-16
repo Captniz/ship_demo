@@ -15,7 +15,8 @@ use cartographer::{
 };
 use geometry::{Cell, Terrain};
 use messages::messages::info_types::Action;
-use shared::{IslandId, Round, ShipId};
+use shared::{IslandId, Round, Seed, ShipId};
+use wind::wind_at;
 
 use crate::{
     ship_behaviours::pathfind::pathfind,
@@ -262,6 +263,19 @@ pub(super) fn last_action_log(
         },
     )
 }
+
+pub(super) fn wind_blocks_direct_course(
+    map: &HashMap<Cell, Terrain>,
+    round: Round,
+    seed: Seed,
+    from: Cell,
+    destination: Cell,
+) -> bool {
+    let into_wind = from.neighbour(wind_at(seed, round));
+    map.get(&into_wind) == Some(&Terrain::Clear)
+        && into_wind.distance(destination) < from.distance(destination)
+}
+
 /// Run the camper-tree demo.
 pub fn run_camper_demo() -> io::Result<()> {
     run_demo(new_camper_demo()?)
@@ -455,8 +469,9 @@ where
         let fixed = self.status.getref_fixed_states().clone();
         let from = volatile.position;
         let mut target = None;
+        let mut route_target = None;
         let mut action = None;
-        let description;
+        let mut description;
 
         match behavior {
             CamperBehaviour::ChooseIsland | CamperBehaviour::ChangeIsland => {
@@ -518,6 +533,7 @@ where
                 let coast = hard
                     .target_island
                     .and_then(|island| clear_coast(&fixed.map, island, volatile.position));
+                route_target = coast;
                 if let Some(next) =
                     coast.and_then(|coast| safe_route_step(&fixed, &volatile, &hard, coast))
                 {
@@ -584,10 +600,11 @@ where
                             .map(|next| (volatile.position.distance(cell), cell, next))
                         })
                         .min_by_key(|(distance, cell, _)| (*distance, *cell))
-                        .map(|(_, _, next)| next)
+                        .map(|(_, cell, next)| (cell, next))
                 });
                 hard.retreat_after_shot = false;
-                if let Some(next) = coast {
+                if let Some((coast, next)) = coast {
+                    route_target = Some(coast);
                     volatile.position = next;
                     hard.camp_position = Some(next);
                     hard.camp_started_round = Some(volatile.round.saturating_add(1));
@@ -603,6 +620,18 @@ where
                 action = Some(Action::Hold);
                 description = "held position".to_owned();
             }
+        }
+
+        if route_target.is_some_and(|destination| {
+            wind_blocks_direct_course(
+                &fixed.map,
+                volatile.round,
+                fixed.weather_seed,
+                from,
+                destination,
+            )
+        }) {
+            description.push_str(" (against the wind; taking an alternate course)");
         }
 
         self.status = CamperStatus::new(volatile, hard, fixed);
@@ -886,10 +915,11 @@ mod tests {
     use geometry::{Cell, Terrain};
     use messages::messages::info_types::Action;
     use shared::{IslandId, Params, ShipId};
+    use wind::wind_at;
 
     use super::{
         ActionFeedback, CamperDemo, Demo, DemoMapMarkerKind, ENEMY_STARTING_HEALTH,
-        spawn_visible_ship, visuals_for,
+        spawn_visible_ship, visuals_for, wind_blocks_direct_course,
     };
     use crate::ship_btrees::camper::{CamperStatus, FixedStates, HardStates, VolatileStates};
 
@@ -927,6 +957,19 @@ mod tests {
             map,
             weather_seed: 42,
         }
+    }
+
+    #[test]
+    fn identifies_a_direct_course_blocked_by_wind() {
+        let from = Cell { q: 0, r: 0 };
+        let seed = 42;
+        let round = 5;
+        let into_wind = from.neighbour(wind_at(seed, round));
+        let map = HashMap::from([(from, Terrain::Clear), (into_wind, Terrain::Clear)]);
+
+        assert!(wind_blocks_direct_course(
+            &map, round, seed, from, into_wind
+        ));
     }
 
     #[test]
