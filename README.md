@@ -1,86 +1,105 @@
-# Ship AI Demo
+# Demo IA delle navi
 
-This project demonstrates ship NPC behavior trees on a generated hex map. Run
-the interactive Bevy demo from the repository root:
+Questo progetto mostra alberi comportamentali per NPC navali su una mappa
+esagonale generata. Per avviare la demo interattiva Bevy, dalla directory
+principale del repository esegui:
 
 ```bash
 cargo run --bin demo-play
 ```
 
-Press **Space** to advance one round, **1–9** to trigger the current demo's
-events, **D** to switch between Camper, Stalker, Traitor, and Scammer, and **Q** or
-**Escape** to quit. **F1** toggles the free camera. The console shows the
-current state, evaluated behavior, and last action.
+Premi **Spazio** per avanzare di un turno, **1–9** per attivare gli eventi della
+demo corrente, **D** per passare da Camper, Stalker, Traitor e Scammer, e **Q**
+oppure **Escape** per uscire. **F1** attiva o disattiva la telecamera libera.
+La console mostra lo stato corrente, il comportamento valutato e l'ultima
+azione. Le istruzioni iniziali e gli aggiornamenti di ogni turno o evento
+vengono stampati anche nel terminale da cui è stato avviato `cargo run`, con
+un formato riquadrato e testo adattato alla larghezza.
 
-## Ship behaviors
+## Comportamenti delle navi
+
+Tutte le navi condividono una serie di comportamenti di base, oltre alla
+strategia specifica: raccolta di indizi sulle isole, analisi e deduzione degli
+indizi, ricerca dei percorsi, guarigione e gestione dello stato. Queste demo si
+concentrano sulle strategie distintive delle navi e non simulano tutti i
+comportamenti di base condivisi; ad esempio, qui non sono attualmente simulati
+la raccolta degli indizi e il recupero dello scafo.
 
 ### Camper
 
-The Camper picks an island and sails to an unoccupied clear-water cell beside
-it. If its route is blocked, the island berth is occupied, or it encounters a
-hostile ship within bombard range while travelling, it selects another island
-(and flees when threatened). At its destination, it camps for up to 10 rounds.
-It bombards visible ships in range; after firing, it moves to another clear
-coastal cell before firing again. It changes islands when its camp expires or
-its berth becomes occupied.
+Il Camper sceglie un'isola e naviga verso una casella d'acqua libera e
+disoccupata adiacente. Se il percorso è bloccato, il punto di ormeggio
+dell'isola è occupato oppure, durante la navigazione, incontra una nave ostile
+nel raggio di bombardamento, sceglie un'altra isola (e fugge se minacciato).
+Una volta raggiunta la destinazione, vi si ferma per un massimo di 10 turni.
+Bombarda le navi visibili a portata; dopo aver sparato, si sposta in un'altra
+casella costiera libera prima di sparare di nuovo. Cambia isola quando termina
+il periodo di sosta o il punto di ormeggio viene occupato.
 
-**Event 1** spawns a ship in the Camper's view and bombard range.
+**Evento 1** fa apparire una nave nel campo visivo e nel raggio di
+bombardamento del Camper.
 
 ### Stalker
 
-The Stalker patrols islands until it sees a ship, then follows that target while
-keeping a distance of `bombard range + 2`. It starts bombarding when the target
-has visited at least three islands, the stalking has lasted 30 rounds, or the
-target has less hull than the Stalker. If the target is outside bombard range
-when one of those conditions becomes true, the Stalker approaches first. After
-sinking a target, it resumes its island patrol.
+Lo Stalker pattuglia le isole finché non avvista una nave, poi la segue
+mantenendo una distanza pari a `raggio di bombardamento + 2`. Inizia a
+bombardare quando il bersaglio ha visitato almeno tre isole, l'inseguimento è
+durato 30 turni oppure il bersaglio ha meno integrità dello Stalker. Se, al
+verificarsi di una di queste condizioni, il bersaglio è fuori dal raggio di
+bombardamento, lo Stalker prima si avvicina. Dopo aver affondato il bersaglio,
+riprende a pattugliare le isole.
 
-**Event 1** spawns a ship that visits islands, **2** spawns a randomly roaming
-ship, and **3** spawns a weaker ship.
+**Evento 1** fa apparire una nave che visita le isole, **2** una nave che si
+sposta casualmente e **3** una nave più debole.
 
 ### Traitor
 
-The Traitor patrols between islands until it sees a ship, then proposes an
-alliance. If accepted, it approaches and bombards the ship until it sinks. If
-refused, it remembers that ship, resumes roaming, and flees if it gets within
-bombard range of the refuser. It does not repeatedly ask a ship that has
-already refused.
+Il Traitor pattuglia le isole finché non avvista una nave, a cui propone
+un'alleanza. Se la proposta viene accettata, si avvicina alla nave e la
+bombarda fino ad affondarla. Se viene rifiutata, se ne ricorda, riprende a
+vagare e fugge se si avvicina al raggio di bombardamento di chi l'ha rifiutata.
+Non propone di nuovo un'alleanza a una nave che l'ha già rifiutata.
 
-**Event 1** spawns a stationary ship that refuses the alliance; **2** spawns a
-roaming ship that accepts it.
+**Evento 1** fa apparire una nave ferma che rifiuta l'alleanza; **2** fa
+apparire una nave errante che l'accetta.
 
 ### Scammer
 
-The Scammer sails and moors from island to island. On every round, it sends
-three letters alongside its normal action, one to each of three enemy ships.
-Recipient order rotates, and every letter carries four identical clues that
-point to a random coastal decoy called the **Rick Cell**. That shoreline cell
-cannot be the real treasure location under the map-generation rules. The demo
-logs each letter's recipient, clue contents, and text; it does not apply or
-evaluate clues. Every fifth round, if no alliance is active and an enemy is
-visible, it proposes an alliance to the visible ship nearest its current
-treasure estimate. For this clue-free demo, that estimate is the clear-water
-cell nearest the map center. **Event 1** schedules breaking the current
-alliance for the next round. The demo has alliance targets accept proposals so
-the break-alliance interaction can be demonstrated.
+Lo Scammer naviga da un'isola all'altra e vi si ormeggia. A ogni turno invia
+tre lettere insieme alla sua normale azione, una a ciascuna delle tre navi
+nemiche. L'ordine dei destinatari ruota e ogni lettera contiene quattro indizi
+identici che indicano una falsa destinazione costiera casuale, chiamata
+**Rick Cell**. In base alle regole di generazione della mappa, quella casella
+costiera non può contenere il vero tesoro. La demo registra destinatario,
+contenuto degli indizi e testo di ogni lettera, ma non applica né valuta gli
+indizi. Ogni cinque turni, se non ha già un'alleanza e vede una nave nemica,
+propone un'alleanza alla nave visibile più vicina alla sua stima della posizione
+del tesoro. In questa demo, che non usa indizi per calcolare la stima, essa
+corrisponde alla casella d'acqua libera più vicina al centro della mappa.
+**Evento 1** programma la rottura dell'alleanza corrente per il turno
+successivo. Nella demo, le navi a cui viene proposta un'alleanza la accettano,
+così è possibile provare l'interazione per interromperla.
 
-The letter text references the Rick Astley song and says the recipient has
-been rickrolled; the song lyrics themselves are not reproduced.
+Il testo della lettera fa riferimento a una canzone di Rick Astley e dice al
+destinatario che è stato vittima di un Rickroll; il testo della canzone non è
+riportato.
 
-#### Phase 2 — Harvest (planned)
+#### Fase 2 — Raccolta (pianificata)
 
-The Scammer will keep incoming ship clues as rumors, but trust only clues
-obtained from islands. It will compare rumors with genuine clues; if a sender's
-clue contradicts the trusted island clues, the sender is marked as a liar and
-the Scammer ignores that ship's information. Phase 2 is documented here but is
-not implemented in the demo.
+Lo Scammer conserverà come voci gli indizi ricevuti dalle altre navi, ma si
+fiderà soltanto di quelli ottenuti sulle isole. Confronterà le voci con gli
+indizi attendibili: se un indizio ricevuto contraddice quelli attendibili
+ottenuti sulle isole, il mittente verrà identificato come bugiardo e le sue
+informazioni saranno ignorate. La Fase 2 è descritta qui, ma non è implementata
+nella demo.
 
-## Islands, wind, and demo scope
+## Isole, vento e limiti della demo
 
-Islands heal ships in the game. Ships in these behavior demos use islands as
-patrol or camping destinations; hull recovery is not currently simulated by
-the Camper, Stalker, Traitor, or Scammer demos.
+Nel gioco le isole curano le navi. In queste demo comportamentali le isole sono
+usate come destinazioni di pattuglia o di sosta; il recupero dell'integrità
+dello scafo non è attualmente simulato nelle demo di Camper, Stalker, Traitor
+e Scammer.
 
-Ships move only through clear-water cells and cannot sail in the wind's
-direction. When the wind blocks a direct course, the console notes that the
-ship is taking an alternate route.
+Le navi si muovono soltanto sulle caselle d'acqua libera e non possono navigare
+nella direzione del vento. Quando il vento impedisce una rotta diretta, la
+console segnala che la nave sta seguendo un percorso alternativo.

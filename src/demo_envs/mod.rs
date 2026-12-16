@@ -93,24 +93,26 @@ fn log_initial_state(
     if *logged {
         return;
     }
+    let controls =
+        "Space: next round | 1-9: demo event | D: switch demo | Q: quit | F1: free camera";
+    let marker_legend = "Markers: cyan player, red ships, gold island, green action, red bombard, purple alliance, magenta previous position.";
     console_log(
-        "Space: next round | 1-9: demo event | D: switch demo | Q: quit | F1: free camera",
+        controls,
         Color::srgb(0.7, 0.8, 1.0),
         &mut commands,
         &console,
     );
+    print_terminal_log("CONTROLS", controls);
     console_log(
-        "Markers: cyan player, red ships, gold island, green action, red bombard, purple alliance, magenta previous position.",
+        marker_legend,
         Color::srgb(0.8, 0.8, 0.8),
         &mut commands,
         &console,
     );
-    console_log(
-        &session.0.log_message(),
-        Color::WHITE,
-        &mut commands,
-        &console,
-    );
+    print_terminal_log("MAP LEGEND", marker_legend);
+    let message = session.0.log_message();
+    console_log(&message, Color::WHITE, &mut commands, &console);
+    print_terminal_log("DEMO STATE", &message);
     *logged = true;
 }
 
@@ -165,6 +167,48 @@ fn handle_demo_keys(
         |error| format!("Demo error: {error} | {}", session.0.log_message()),
     );
     console_log(&message, Color::WHITE, &mut commands, &console);
+    print_terminal_log("DEMO UPDATE", &message);
+}
+
+fn print_terminal_log(title: &str, message: &str) {
+    println!("{}", format_terminal_log(title, message));
+}
+
+fn format_terminal_log(title: &str, message: &str) -> String {
+    const CONTENT_WIDTH: usize = 76;
+    let border = format!("+{}+", "-".repeat(CONTENT_WIDTH + 2));
+    let mut output = vec![
+        border.clone(),
+        format!("| {:<CONTENT_WIDTH$} |", title),
+        border.clone(),
+    ];
+    let expanded = message.replace(" || ", "\n  - ");
+
+    for field in expanded
+        .lines()
+        .flat_map(|line| line.split(" | "))
+        .map(str::trim)
+        .filter(|field| !field.is_empty())
+    {
+        let mut line = String::new();
+        for word in field.split_whitespace() {
+            let extra_width = usize::from(!line.is_empty()) + word.chars().count();
+            if line.chars().count() + extra_width > CONTENT_WIDTH {
+                output.push(format!("| {:<CONTENT_WIDTH$} |", line));
+                line.clear();
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        if !line.is_empty() {
+            output.push(format!("| {:<CONTENT_WIDTH$} |", line));
+        }
+    }
+
+    output.push(border);
+    output.join("\n")
 }
 
 pub(super) fn visuals_for(
@@ -920,7 +964,7 @@ mod tests {
 
     use super::{
         ActionFeedback, CamperDemo, Demo, DemoMapMarkerKind, ENEMY_STARTING_HEALTH,
-        spawn_visible_ship, visuals_for, wind_blocks_direct_course,
+        format_terminal_log, spawn_visible_ship, visuals_for, wind_blocks_direct_course,
     };
     use crate::ship_btrees::camper::{CamperStatus, FixedStates, HardStates, VolatileStates};
 
@@ -948,6 +992,19 @@ mod tests {
             map.insert(*cell, Terrain::Island(*id));
         }
         map
+    }
+
+    #[test]
+    fn terminal_log_formats_fields_wraps_long_lines_and_separates_letters() {
+        let message = format_terminal_log(
+            "DEMO UPDATE",
+            "Round 3 | Camper @0,0 | outbox [to ShipId(1) | clues [a, b, c, d] | text \"one letter\" || to ShipId(2) | clues [e, f, g, h] | text \"another letter\"]",
+        );
+
+        assert!(message.contains("| Round 3"));
+        assert!(message.contains("| - to ShipId(2)"));
+        assert!(message.contains("| text \"another letter\"]"));
+        assert!(message.lines().all(|line| line.chars().count() <= 80));
     }
 
     fn fixed_states(map: HashMap<Cell, Terrain>, roster: Vec<ShipId>) -> FixedStates {
