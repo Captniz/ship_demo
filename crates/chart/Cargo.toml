@@ -1,0 +1,15 @@
+[package]
+name = "chart"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+shared.workspace = true
+geometry.workspace = true
+messages.workspace = true
+conformance.workspace = true
+views.workspace = true
+clues.workspace = true
+logging.workspace = true
+rand = "0.10.5"
+settings.workspace = true

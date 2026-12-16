@@ -1,0 +1,8 @@
+[package]
+name = "admiralty"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+messages.workspace = true
+geometry.workspace = true

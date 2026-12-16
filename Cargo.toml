@@ -1,0 +1,62 @@
+[workspace]
+resolver = "3"
+members = [
+    #"crates/cartographer"// KEEP COMMENTED BECAUSE GUI DEPENDENCIES ARE REALLY HEAVY (~30GB),
+    "crates/chart",
+    "crates/islands",
+    "crates/ships",
+    "crates/admiralty",
+    "crates/common_crates/bt_framework",
+    "crates/common_crates/settings",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+admiralty = { path = "crates/admiralty" }
+cartographer = { path = "crates/cartographer" }
+chart = { path = "crates/chart" }
+islands = { path = "crates/islands" }
+ships = { path = "crates/ships" }
+bt_framework = { path = "crates/common_crates/bt_framework" }
+settings = { path = "crates/common_crates/settings" }
+geometry = { package = "ap-2026-common-code-geometry", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026" }
+shared = { package = "ap-2026-common-code-shared", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026" }
+wind = { package = "ap-2026-common-code-wind", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026" }
+clues = { package = "ap-2026-common-code-clues", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026" }
+conformance = { package = "ap-2026-common-code-conformance", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026" }
+messages = { package = "ap-2026-common-code-messages", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026" }
+views = { package = "ap-2026-common-code-views", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026" }
+shiptrait = { package = "ap-2026-common-code-shiptrait", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026" }
+islandtrait = { package = "ap-2026-common-code-islandtrait", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026" }
+logging = { package = "ap-2026-common-code-logging", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026" }
+
+[package]
+name = "demo"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "demo-play"
+path = "src/main.rs"
+
+[dependencies]
+admiralty.workspace = true
+#cartographer = { workspace = true } // KEEP COMMENTED BECAUSE GUI DEPENDENCIES ARE REALLY HEAVY (~30GB)
+chart.workspace = true
+islands.workspace = true
+ships.workspace = true
+bt_framework.workspace = true
+geometry.workspace = true
+shared.workspace = true
+wind.workspace = true
+clues.workspace = true
+conformance.workspace = true
+messages.workspace = true
+views.workspace = true
+shiptrait.workspace = true
+islandtrait.workspace = true
+logging.workspace = true
+settings.workspace = true
