@@ -1,4 +1,5 @@
 pub mod stalker;
+pub mod traitor;
 
 use std::{
     cmp::Reverse,
@@ -32,7 +33,7 @@ pub trait Demo: 'static {
     /// Trigger the demo-specific event assigned to a key from `1` through `9`.
     fn trigger_event(&mut self, event: u8);
 
-    /// Create the other available demo.
+    /// Create the next demo in the demo cycle.
     fn switch_demo(&self) -> io::Result<Box<dyn Demo>>;
 }
 
@@ -241,7 +242,7 @@ where
             .unwrap_or_else(|| colorize("none", "2"));
         let behavior = self
             .last_behavior
-            .map(|behavior| colorize(&format!("{behavior:?}"), "1;35"))
+            .map(|behavior| colorize(&behavior.to_string(), "1;35"))
             .unwrap_or_else(|| colorize("none", "2"));
         println!(
             "{} | {} | target {} | last behavior {}",

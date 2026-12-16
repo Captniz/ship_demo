@@ -1,4 +1,7 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    fmt,
+};
 
 use bt_framework::prelude::*;
 use chart::seeder::Seeder;
@@ -94,6 +97,22 @@ pub enum CamperBehaviour {
     Shoot,
     MoveAlongCoast,
     Hold,
+}
+
+impl fmt::Display for CamperBehaviour {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = match self {
+            Self::ChooseIsland => "CHOOSE_ISLAND",
+            Self::ChangeIsland => "CHANGE_ISLAND",
+            Self::StartCamping => "START_CAMPING",
+            Self::Flee => "FLEE",
+            Self::GoToIsland => "GO_TO_ISLAND",
+            Self::Shoot => "SHOOT",
+            Self::MoveAlongCoast => "MOVE_ALONG_COAST",
+            Self::Hold => "HOLD",
+        };
+        formatter.write_str(name)
+    }
 }
 
 const CHOOSE_ISLAND: CamperBehaviour = CamperBehaviour::ChooseIsland;
@@ -470,5 +489,21 @@ mod tests {
             brain(elapsed_ten_rounds),
             Some(vec![CamperBehaviour::ChangeIsland])
         );
+    }
+
+    #[test]
+    fn displays_evaluated_behaviour_names_in_upper_snake_case() {
+        for (behavior, expected) in [
+            (CamperBehaviour::ChooseIsland, "CHOOSE_ISLAND"),
+            (CamperBehaviour::ChangeIsland, "CHANGE_ISLAND"),
+            (CamperBehaviour::StartCamping, "START_CAMPING"),
+            (CamperBehaviour::Flee, "FLEE"),
+            (CamperBehaviour::GoToIsland, "GO_TO_ISLAND"),
+            (CamperBehaviour::Shoot, "SHOOT"),
+            (CamperBehaviour::MoveAlongCoast, "MOVE_ALONG_COAST"),
+            (CamperBehaviour::Hold, "HOLD"),
+        ] {
+            assert_eq!(behavior.to_string(), expected);
+        }
     }
 }

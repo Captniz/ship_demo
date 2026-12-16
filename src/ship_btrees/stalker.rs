@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 
 use bt_framework::prelude::*;
 use geometry::Cell;
@@ -44,8 +45,31 @@ pub enum StalkerBehaviour {
     ForgetTarget,
     MoveBetweenIslands,
     FollowTarget,
-    ApproachTarget,
-    Bombard,
+    ApproachIslands,
+    ApproachRoam,
+    ApproachHealth,
+    BombardIslands,
+    BombardRoam,
+    BombardHealth,
+}
+
+impl fmt::Display for StalkerBehaviour {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = match self {
+            Self::ChooseIsland => "CHOOSE_ISLAND",
+            Self::AcquireTarget => "ACQUIRE_TARGET",
+            Self::ForgetTarget => "FORGET_TARGET",
+            Self::MoveBetweenIslands => "MOVE_BETWEEN_ISLANDS",
+            Self::FollowTarget => "FOLLOW_TARGET",
+            Self::ApproachIslands => "APPROACH_ISLANDS",
+            Self::ApproachRoam => "APPROACH_ROAM",
+            Self::ApproachHealth => "APPROACH_HEALTH",
+            Self::BombardIslands => "BOMBARD_ISLANDS",
+            Self::BombardRoam => "BOMBARD_ROAM",
+            Self::BombardHealth => "BOMBARD_HEALTH",
+        };
+        formatter.write_str(name)
+    }
 }
 
 const CHOOSE_ISLAND: StalkerBehaviour = StalkerBehaviour::ChooseIsland;
@@ -53,8 +77,12 @@ const ACQUIRE_TARGET: StalkerBehaviour = StalkerBehaviour::AcquireTarget;
 const FORGET_TARGET: StalkerBehaviour = StalkerBehaviour::ForgetTarget;
 const MOVE_BETWEEN_ISLANDS: StalkerBehaviour = StalkerBehaviour::MoveBetweenIslands;
 const FOLLOW_TARGET: StalkerBehaviour = StalkerBehaviour::FollowTarget;
-const APPROACH_TARGET: StalkerBehaviour = StalkerBehaviour::ApproachTarget;
-const BOMBARD: StalkerBehaviour = StalkerBehaviour::Bombard;
+const APPROACH_ISLANDS: StalkerBehaviour = StalkerBehaviour::ApproachIslands;
+const APPROACH_ROAM: StalkerBehaviour = StalkerBehaviour::ApproachRoam;
+const APPROACH_HEALTH: StalkerBehaviour = StalkerBehaviour::ApproachHealth;
+const BOMBARD_ISLANDS: StalkerBehaviour = StalkerBehaviour::BombardIslands;
+const BOMBARD_ROAM: StalkerBehaviour = StalkerBehaviour::BombardRoam;
+const BOMBARD_HEALTH: StalkerBehaviour = StalkerBehaviour::BombardHealth;
 
 fn has_target(status: &StalkerStatus) -> BTOutcome<StalkerBehaviour> {
     if status.getref_hard_states().target_ship.is_some() {
@@ -90,22 +118,42 @@ fn ship_is_in_view(status: &StalkerStatus) -> BTOutcome<StalkerBehaviour> {
     }
 }
 
-fn target_should_be_attacked(status: &StalkerStatus) -> BTOutcome<StalkerBehaviour> {
+fn target_has_less_health(status: &StalkerStatus) -> BTOutcome<StalkerBehaviour> {
     let hard = status.getref_hard_states();
-    let volatile = status.getref_volatile_states();
-    let damaged = hard
+    let target_is_weaker = hard
         .target_ship
         .and_then(|ship| hard.enemy_hulls.get(&ship))
         .is_some_and(|hull| *hull < hard.hull);
-    let time_limit_reached = hard
+
+    if target_is_weaker {
+        BTOutcome::Success
+    } else {
+        BTOutcome::Failure
+    }
+}
+
+fn target_roamed_too_long(status: &StalkerStatus) -> BTOutcome<StalkerBehaviour> {
+    let hard = status.getref_hard_states();
+    let volatile = status.getref_volatile_states();
+    let roamed_too_long = hard
         .stalking_started_round
         .is_some_and(|round| volatile.round.saturating_sub(round) >= 30);
-    let visited_three_islands = hard
+
+    if roamed_too_long {
+        BTOutcome::Success
+    } else {
+        BTOutcome::Failure
+    }
+}
+
+fn target_visited_three_islands(status: &StalkerStatus) -> BTOutcome<StalkerBehaviour> {
+    let hard = status.getref_hard_states();
+    let visited_three = hard
         .target_ship
         .and_then(|ship| hard.enemy_visited_islands.get(&ship))
         .is_some_and(|islands| islands.len() >= 3);
 
-    if damaged || time_limit_reached || visited_three_islands {
+    if visited_three {
         BTOutcome::Success
     } else {
         BTOutcome::Failure
@@ -159,13 +207,29 @@ pub fn gen_stalker(
             IF{
                 target_is_alive,
                 IF{
-                    target_should_be_attacked,
+                    target_visited_three_islands,
                     IF{
                         target_is_in_bombard_range,
-                        ACT[BOMBARD],
-                        ACT[APPROACH_TARGET]
+                        ACT[BOMBARD_ISLANDS],
+                        ACT[APPROACH_ISLANDS]
                     },
-                    ACT[FOLLOW_TARGET]
+                    IF{
+                        target_roamed_too_long,
+                        IF{
+                            target_is_in_bombard_range,
+                            ACT[BOMBARD_ROAM],
+                            ACT[APPROACH_ROAM]
+                        },
+                        IF{
+                            target_has_less_health,
+                            IF{
+                                target_is_in_bombard_range,
+                                ACT[BOMBARD_HEALTH],
+                                ACT[APPROACH_HEALTH]
+                            },
+                            ACT[FOLLOW_TARGET]
+                        }
+                    }
                 },
                 ACT[FORGET_TARGET]
             },
@@ -235,6 +299,16 @@ mod tests {
         )
     }
 
+    fn out_of_bombard_range(status: StalkerStatus) -> StalkerStatus {
+        let mut fixed = status.getref_fixed_states().clone();
+        fixed.params = fixed.params.with_bombard_range(1);
+        StalkerStatus::new(
+            status.getref_volatile_states().clone(),
+            status.getref_hard_states().clone(),
+            fixed,
+        )
+    }
+
     #[test]
     fn follows_an_equal_hull_target_until_a_trigger_is_met() {
         let initial = status(29);
@@ -244,15 +318,15 @@ mod tests {
     }
 
     #[test]
-    fn switches_to_bombarding_at_thirty_stalking_turns() {
+    fn identifies_roaming_time_as_the_bombard_trigger() {
         let initial = status(30);
         let mut brain = gen_stalker(initial.clone());
 
-        assert_eq!(brain(initial), Some(vec![StalkerBehaviour::Bombard]));
+        assert_eq!(brain(initial), Some(vec![StalkerBehaviour::BombardRoam]));
     }
 
     #[test]
-    fn switches_to_bombarding_when_target_hull_is_lower() {
+    fn identifies_lower_target_hull_as_the_bombard_trigger() {
         let mut initial = status(1);
         let mut hard = initial.getref_hard_states().clone();
         hard.enemy_hulls.insert(ShipId(1), 1);
@@ -263,11 +337,11 @@ mod tests {
         );
         let mut brain = gen_stalker(initial.clone());
 
-        assert_eq!(brain(initial), Some(vec![StalkerBehaviour::Bombard]));
+        assert_eq!(brain(initial), Some(vec![StalkerBehaviour::BombardHealth]));
     }
 
     #[test]
-    fn switches_to_bombarding_after_three_visited_islands() {
+    fn identifies_three_visited_islands_as_the_bombard_trigger() {
         let mut initial = status(1);
         let mut hard = initial.getref_hard_states().clone();
         hard.enemy_visited_islands.insert(
@@ -281,6 +355,69 @@ mod tests {
         );
         let mut brain = gen_stalker(initial.clone());
 
-        assert_eq!(brain(initial), Some(vec![StalkerBehaviour::Bombard]));
+        assert_eq!(brain(initial), Some(vec![StalkerBehaviour::BombardIslands]));
+    }
+
+    #[test]
+    fn approaches_with_the_reason_specific_to_each_attack_trigger() {
+        let mut island_trigger = status(1);
+        let mut hard = island_trigger.getref_hard_states().clone();
+        hard.enemy_visited_islands.insert(
+            ShipId(1),
+            HashSet::from([IslandId(0), IslandId(1), IslandId(2)]),
+        );
+        island_trigger = StalkerStatus::new(
+            island_trigger.getref_volatile_states().clone(),
+            hard,
+            island_trigger.getref_fixed_states().clone(),
+        );
+
+        let roaming_trigger = status(30);
+
+        let mut health_trigger = status(1);
+        let mut hard = health_trigger.getref_hard_states().clone();
+        hard.enemy_hulls.insert(ShipId(1), 1);
+        health_trigger = StalkerStatus::new(
+            health_trigger.getref_volatile_states().clone(),
+            hard,
+            health_trigger.getref_fixed_states().clone(),
+        );
+
+        for (initial, expected) in [
+            (
+                out_of_bombard_range(island_trigger),
+                StalkerBehaviour::ApproachIslands,
+            ),
+            (
+                out_of_bombard_range(roaming_trigger),
+                StalkerBehaviour::ApproachRoam,
+            ),
+            (
+                out_of_bombard_range(health_trigger),
+                StalkerBehaviour::ApproachHealth,
+            ),
+        ] {
+            let mut brain = gen_stalker(initial.clone());
+            assert_eq!(brain(initial), Some(vec![expected]));
+        }
+    }
+
+    #[test]
+    fn displays_evaluated_behaviour_names_in_upper_snake_case() {
+        for (behavior, expected) in [
+            (StalkerBehaviour::ChooseIsland, "CHOOSE_ISLAND"),
+            (StalkerBehaviour::AcquireTarget, "ACQUIRE_TARGET"),
+            (StalkerBehaviour::ForgetTarget, "FORGET_TARGET"),
+            (StalkerBehaviour::MoveBetweenIslands, "MOVE_BETWEEN_ISLANDS"),
+            (StalkerBehaviour::FollowTarget, "FOLLOW_TARGET"),
+            (StalkerBehaviour::ApproachIslands, "APPROACH_ISLANDS"),
+            (StalkerBehaviour::ApproachRoam, "APPROACH_ROAM"),
+            (StalkerBehaviour::ApproachHealth, "APPROACH_HEALTH"),
+            (StalkerBehaviour::BombardIslands, "BOMBARD_ISLANDS"),
+            (StalkerBehaviour::BombardRoam, "BOMBARD_ROAM"),
+            (StalkerBehaviour::BombardHealth, "BOMBARD_HEALTH"),
+        ] {
+            assert_eq!(behavior.to_string(), expected);
+        }
     }
 }

@@ -118,7 +118,7 @@ where
             .unwrap_or_else(|| "none".to_owned());
         let behavior = self
             .last_behavior
-            .map(|behavior| colorize(&format!("{behavior:?}"), "1;35"))
+            .map(|behavior| colorize(&behavior.to_string(), "1;35"))
             .unwrap_or_else(|| colorize("none", "2"));
         println!(
             "{} | {} @{} | hull {} | target {} | last behavior {}",
@@ -294,7 +294,7 @@ where
     }
 
     fn switch_demo(&self) -> io::Result<Box<dyn Demo>> {
-        Ok(Box::new(super::new_camper_demo()?))
+        Ok(Box::new(super::traitor::new_traitor_demo()?))
     }
 }
 
@@ -318,6 +318,7 @@ where
                         hard.visited_islands.insert(*id);
                     }
                 }
+                mark_islands_at_position(&fixed.map, volatile.position, &mut hard.visited_islands);
                 let mut candidates = available_islands(&fixed, &volatile, &hard);
                 if candidates.is_empty() {
                     hard.visited_islands.clear();
@@ -407,7 +408,9 @@ where
                     description = "holding; no target position is known".to_owned();
                 }
             }
-            StalkerBehaviour::ApproachTarget => {
+            StalkerBehaviour::ApproachIslands
+            | StalkerBehaviour::ApproachRoam
+            | StalkerBehaviour::ApproachHealth => {
                 let target_ship = hard.target_ship;
                 let enemy = target_ship
                     .and_then(|ship| self.enemies.get(&ship))
@@ -429,7 +432,9 @@ where
                     description = "holding; no target position is known".to_owned();
                 }
             }
-            StalkerBehaviour::Bombard => {
+            StalkerBehaviour::BombardIslands
+            | StalkerBehaviour::BombardRoam
+            | StalkerBehaviour::BombardHealth => {
                 let selected = hard
                     .target_ship
                     .and_then(|ship| self.enemies.get(&ship).map(|enemy| (ship, enemy.position)));
@@ -656,8 +661,20 @@ fn target_coast(fixed: &FixedStates, volatile: &VolatileStates, island: Cell) ->
     island
         .neighbours()
         .into_iter()
-        .filter(|cell| fixed.map.get(cell) == Some(&Terrain::Clear))
+        .filter(|cell| *cell != volatile.position && fixed.map.get(cell) == Some(&Terrain::Clear))
         .min_by_key(|cell| (volatile.position.distance(*cell), *cell))
+}
+
+fn mark_islands_at_position(
+    map: &HashMap<Cell, Terrain>,
+    position: Cell,
+    visited: &mut HashSet<IslandId>,
+) {
+    for cell in position.neighbours() {
+        if let Some(Terrain::Island(id)) = map.get(&cell) {
+            visited.insert(*id);
+        }
+    }
 }
 
 fn clear_coast(map: &HashMap<Cell, Terrain>, island: Cell) -> Option<Cell> {
@@ -926,12 +943,12 @@ mod tests {
         );
 
         assert_eq!(
-            demo.execute(StalkerBehaviour::Bombard),
+            demo.execute(StalkerBehaviour::BombardHealth),
             Some(Action::Bombard { target: enemy })
         );
         assert_eq!(demo.enemies.get(&enemy).unwrap().hull, 1);
         assert_eq!(
-            demo.execute(StalkerBehaviour::Bombard),
+            demo.execute(StalkerBehaviour::BombardHealth),
             Some(Action::Bombard { target: enemy })
         );
         assert!(!demo.enemies.contains_key(&enemy));
@@ -1014,6 +1031,28 @@ mod tests {
         demo.step_round().unwrap();
         assert_eq!(demo.status.getref_hard_states().target_ship, Some(enemy));
         assert_eq!(demo.last_behavior, Some(StalkerBehaviour::FollowTarget));
+    }
+
+    #[test]
+    fn stalker_leaves_the_coast_instead_of_selecting_an_adjacent_island() {
+        let mut demo = test_demo();
+        let island = Cell { q: 2, r: 0 };
+        let coast = Cell { q: 1, r: 0 };
+        let mut hard = demo.status.getref_hard_states().clone();
+        hard.target_island = Some(island);
+        demo.status = StalkerStatus::new(
+            VolatileStates {
+                position: coast,
+                round: 0,
+            },
+            hard,
+            demo.status.getref_fixed_states().clone(),
+        );
+
+        demo.step_round().unwrap();
+
+        assert_ne!(demo.status.getref_hard_states().target_island, Some(island));
+        assert_ne!(demo.status.getref_volatile_states().position, coast);
     }
 
     #[test]
