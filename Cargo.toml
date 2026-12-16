@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
-    #"crates/cartographer"// KEEP COMMENTED BECAUSE GUI DEPENDENCIES ARE REALLY HEAVY (~30GB),
+    "crates/cartographer",
     "crates/chart",
     "crates/islands",
     "crates/ships",
@@ -16,7 +16,7 @@ edition = "2024"
 
 [workspace.dependencies]
 admiralty = { path = "crates/admiralty" }
-cartographer = { path = "crates/cartographer" }
+cartographer = { package = "p-adv_proj_test", path = "crates/cartographer" }
 chart = { path = "crates/chart" }
 islands = { path = "crates/islands" }
 ships = { path = "crates/ships" }
@@ -32,6 +32,36 @@ views = { package = "ap-2026-common-code-views", git = "https://github.com/Share
 shiptrait = { package = "ap-2026-common-code-shiptrait", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026" }
 islandtrait = { package = "ap-2026-common-code-islandtrait", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026" }
 logging = { package = "ap-2026-common-code-logging", git = "https://github.com/SharedCode-UniTn-AP-2026/Common_Code-AP_2026" }
+bevy = { version = "0.19.1", default-features = false, features = [
+    "async_executor",
+    "bevy_asset",
+    "bevy_camera",
+    "bevy_color",
+    "bevy_core_pipeline",
+    "bevy_gizmos",
+    "bevy_image",
+    "bevy_light",
+    "bevy_log",
+    "bevy_mesh",
+    "bevy_pbr",
+    "bevy_render",
+    "bevy_shader",
+    "bevy_state",
+    "bevy_text",
+    "bevy_ui",
+    "ui_bevy_render",
+    "bevy_window",
+    "bevy_winit",
+    "default_app",
+    "default_font",
+    "dynamic_linking",
+    "multi_threaded",
+    "png",
+    "std",
+    "tonemapping_luts",
+    "x11",
+    "zstd_rust",
+] }
 
 [package]
 name = "demo"
@@ -44,7 +74,8 @@ path = "src/main.rs"
 
 [dependencies]
 admiralty.workspace = true
-#cartographer = { workspace = true } // KEEP COMMENTED BECAUSE GUI DEPENDENCIES ARE REALLY HEAVY (~30GB)
+cartographer.workspace = true
+bevy.workspace = true
 chart.workspace = true
 islands.workspace = true
 ships.workspace = true

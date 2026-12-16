@@ -4,10 +4,15 @@ pub mod traitor;
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
-    io::{self, IsTerminal, Read, Write},
-    process::{Command, Stdio},
+    io,
 };
 
+use bevy::prelude::*;
+use cartographer::{
+    CartographerMap, CommonSystems, Console, DebugConsole, DemoMapMarker, DemoMapMarkerKind,
+    DemoMapMarkers, EntityAxes, FreeCam, MapTerrain, MapTile, MetaSystems, SpawnCamOrto,
+    SpawnCenterTarget, SpawnDemoMap, SpawnSunLight, WorldAxes, console_log,
+};
 use geometry::{Cell, Terrain};
 use messages::messages::info_types::Action;
 use shared::{IslandId, Round, ShipId};
@@ -22,10 +27,13 @@ use crate::{
 const MAX_STATE_ONLY_REEVALUATIONS: usize = 16;
 const ENEMY_STARTING_HEALTH: u32 = 2;
 
-/// A demo that can draw its state, advance one round, and react to numbered events.
+/// A demo that provides a scene view, advances one round, and reacts to numbered events.
 pub trait Demo: 'static {
-    /// Draw the current demo state.
-    fn render(&self) -> io::Result<()>;
+    /// Return the map and markers that should be visible in the 3D scene.
+    fn visuals(&self) -> DemoVisuals;
+
+    /// Return a concise line for the in-app debug console.
+    fn log_message(&self) -> String;
 
     /// Advance the demo by one round.
     fn step_round(&mut self) -> io::Result<()>;
@@ -37,130 +45,229 @@ pub trait Demo: 'static {
     fn switch_demo(&self) -> io::Result<Box<dyn Demo>>;
 }
 
-/// Run a demo with space-to-step and numbered event controls.
+#[derive(Clone)]
+pub struct DemoVisuals {
+    map: CartographerMap,
+    markers: DemoMapMarkers,
+}
+
+struct DemoSession(Box<dyn Demo>);
+
+/// Run a demo in the 3D Bevy map with space-to-step and numbered event controls.
 pub fn run_demo(demo: impl Demo) -> io::Result<()> {
-    let mut demo: Box<dyn Demo> = Box::new(demo);
-    let terminal = RawTerminal::enter()?;
-
-    loop {
-        clear_screen();
-        demo.render()?;
-        print!(
-            "\n{} | {} | {} | {}\n",
-            colorize("Space: next round", "1;36"),
-            colorize("1-9: demo event", "1;33"),
-            colorize("d: switch demo", "1;35"),
-            colorize("q: quit", "1;31")
-        );
-        io::stdout().flush()?;
-
-        let Some(key) = read_key(terminal.is_raw())? else {
-            break;
-        };
-        match key {
-            b'q' | b'Q' | 3 => break,
-            b' ' | b'\n' | b'\r' => demo.step_round()?,
-            b'1'..=b'9' => demo.trigger_event(key - b'0'),
-            b'd' | b'D' => demo = demo.switch_demo()?,
-            _ => {}
-        }
-    }
-
+    let demo: Box<dyn Demo> = Box::new(demo);
+    let visuals = demo.visuals();
+    let asset_path =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("crates/cartographer/assets");
+    App::new()
+        .insert_non_send(DemoSession(demo))
+        .insert_resource(visuals.map)
+        .insert_resource(visuals.markers)
+        .add_plugins(DefaultPlugins.set(AssetPlugin {
+            file_path: asset_path.to_string_lossy().into_owned(),
+            ..default()
+        }))
+        .add_plugins(CommonSystems)
+        .add_plugins(MetaSystems)
+        .add_plugins(SpawnDemoMap)
+        .add_plugins(SpawnSunLight)
+        .add_plugins(SpawnCenterTarget)
+        .add_plugins(SpawnCamOrto)
+        .add_plugins(FreeCam)
+        .add_plugins(Console)
+        .add_plugins(EntityAxes)
+        .add_plugins(WorldAxes)
+        .add_systems(Update, (log_initial_state, handle_demo_keys))
+        .run();
     Ok(())
 }
 
+fn log_initial_state(
+    session: NonSend<DemoSession>,
+    mut commands: Commands,
+    console: Query<Entity, With<DebugConsole>>,
+    mut logged: Local<bool>,
+) {
+    if *logged {
+        return;
+    }
+    console_log(
+        "Space: next round | 1-9: demo event | D: switch demo | Q: quit | F1: free camera",
+        Color::srgb(0.7, 0.8, 1.0),
+        &mut commands,
+        &console,
+    );
+    console_log(
+        "Markers: cyan player, red ships, gold island, green action, red bombard, purple alliance, magenta previous position.",
+        Color::srgb(0.8, 0.8, 0.8),
+        &mut commands,
+        &console,
+    );
+    console_log(
+        &session.0.log_message(),
+        Color::WHITE,
+        &mut commands,
+        &console,
+    );
+    *logged = true;
+}
+
+fn handle_demo_keys(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    mut session: NonSendMut<DemoSession>,
+    mut map: ResMut<CartographerMap>,
+    mut markers: ResMut<DemoMapMarkers>,
+    mut app_exit: MessageWriter<AppExit>,
+    mut commands: Commands,
+    console: Query<Entity, With<DebugConsole>>,
+) {
+    if keyboard.just_pressed(KeyCode::KeyQ) || keyboard.just_pressed(KeyCode::Escape) {
+        app_exit.write(AppExit::Success);
+        return;
+    }
+
+    let event = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
+    ]
+    .into_iter()
+    .position(|key| keyboard.just_pressed(key))
+    .map(|index| index as u8 + 1);
+
+    let mut error = None;
+    if keyboard.just_pressed(KeyCode::Space) {
+        error = session.0.step_round().err();
+    } else if let Some(event) = event {
+        session.0.trigger_event(event);
+    } else if keyboard.just_pressed(KeyCode::KeyD) {
+        match session.0.switch_demo() {
+            Ok(next_demo) => session.0 = next_demo,
+            Err(switch_error) => error = Some(switch_error),
+        }
+    } else {
+        return;
+    }
+
+    let visuals = session.0.visuals();
+    *map = visuals.map;
+    *markers = visuals.markers;
+    let message = error.map_or_else(
+        || session.0.log_message(),
+        |error| format!("Demo error: {error} | {}", session.0.log_message()),
+    );
+    console_log(&message, Color::WHITE, &mut commands, &console);
+}
+
+pub(super) fn visuals_for(
+    map: &HashMap<Cell, Terrain>,
+    position: Cell,
+    enemies: impl IntoIterator<Item = Cell>,
+    island_target: Option<Cell>,
+    ship_target: Option<(Cell, DemoMapMarkerKind)>,
+    last_action: Option<&ActionFeedback>,
+) -> DemoVisuals {
+    let mut tiles = map
+        .iter()
+        .map(|(cell, terrain)| MapTile {
+            q: cell.q,
+            r: cell.r,
+            terrain: match terrain {
+                Terrain::Clear => MapTerrain::Water,
+                Terrain::Island(_) => MapTerrain::Island,
+                Terrain::Cliff => MapTerrain::Cliff,
+                Terrain::Rock => MapTerrain::Rock,
+            },
+        })
+        .collect::<Vec<_>>();
+    tiles.sort_by_key(|tile| (tile.q, tile.r));
+
+    let mut markers = vec![map_marker(position, DemoMapMarkerKind::Player)];
+    let mut enemy_cells = enemies.into_iter().collect::<Vec<_>>();
+    enemy_cells.sort();
+    for cell in enemy_cells {
+        push_marker(&mut markers, cell, DemoMapMarkerKind::Enemy);
+    }
+    if let Some(target) = island_target {
+        push_marker(&mut markers, target, DemoMapMarkerKind::IslandTarget);
+    }
+    if let Some((target, kind)) = ship_target {
+        push_marker(&mut markers, target, kind);
+    }
+    if let Some(action) = last_action {
+        if action.from != position && matches!(action.action, Some(Action::Move { .. })) {
+            push_marker(&mut markers, action.from, DemoMapMarkerKind::PreviousMove);
+        }
+        if let Some(target) = action.target {
+            let kind = match &action.action {
+                Some(Action::Move { .. }) if target != position => {
+                    Some(DemoMapMarkerKind::ActionTarget)
+                }
+                Some(Action::Move { .. }) => None,
+                Some(Action::Bombard { .. }) => Some(DemoMapMarkerKind::BombardTarget),
+                Some(Action::ProposeAlliance { .. }) => Some(DemoMapMarkerKind::AllianceTarget),
+                _ => Some(DemoMapMarkerKind::ActionTarget),
+            };
+            if let Some(kind) = kind {
+                push_marker(&mut markers, target, kind);
+            }
+        }
+    }
+
+    DemoVisuals {
+        map: CartographerMap { tiles },
+        markers: DemoMapMarkers { markers },
+    }
+}
+
+fn push_marker(markers: &mut Vec<DemoMapMarker>, cell: Cell, kind: DemoMapMarkerKind) {
+    let marker = map_marker(cell, kind);
+    if !markers.contains(&marker) {
+        markers.push(marker);
+    }
+}
+
+fn map_marker(cell: Cell, kind: DemoMapMarkerKind) -> DemoMapMarker {
+    DemoMapMarker {
+        q: cell.q,
+        r: cell.r,
+        kind,
+    }
+}
+
+pub(super) fn last_action_log(
+    last_action: Option<&ActionFeedback>,
+    last_action_round: Option<Round>,
+) -> String {
+    last_action.map_or_else(
+        || "No action taken yet.".to_owned(),
+        |action| {
+            format!(
+                "Last action (round {:?}): {} | {:?} | from {}, target {}",
+                last_action_round,
+                action.description,
+                action.action,
+                position_text(action.from),
+                action
+                    .target
+                    .map(position_text)
+                    .unwrap_or_else(|| "-".to_owned())
+            )
+        },
+    )
+}
 /// Run the camper-tree demo.
 pub fn run_camper_demo() -> io::Result<()> {
     run_demo(new_camper_demo()?)
 }
 
-struct RawTerminal {
-    saved_settings: Option<String>,
-}
-
-impl RawTerminal {
-    fn enter() -> io::Result<Self> {
-        if !io::stdin().is_terminal() {
-            return Ok(Self {
-                saved_settings: None,
-            });
-        }
-
-        let settings = Command::new("stty")
-            .arg("-g")
-            .stdin(Stdio::inherit())
-            .output()?;
-        if !settings.status.success() {
-            return Err(io::Error::other(
-                "could not read terminal settings with stty",
-            ));
-        }
-        let saved_settings = String::from_utf8_lossy(&settings.stdout).trim().to_owned();
-
-        let raw_status = Command::new("stty")
-            .args(["raw", "-echo", "opost", "onlcr"])
-            .stdin(Stdio::inherit())
-            .status()?;
-        if !raw_status.success() {
-            return Err(io::Error::other(
-                "could not enable raw terminal input with stty",
-            ));
-        }
-
-        Ok(Self {
-            saved_settings: Some(saved_settings),
-        })
-    }
-
-    fn is_raw(&self) -> bool {
-        self.saved_settings.is_some()
-    }
-}
-
-impl Drop for RawTerminal {
-    fn drop(&mut self) {
-        if let Some(settings) = &self.saved_settings {
-            let _ = Command::new("stty")
-                .arg(settings)
-                .stdin(Stdio::inherit())
-                .status();
-        }
-    }
-}
-
-fn read_key(raw: bool) -> io::Result<Option<u8>> {
-    if raw {
-        let mut key = [0];
-        return match io::stdin().read(&mut key)? {
-            0 => Ok(None),
-            _ => Ok(Some(key[0])),
-        };
-    }
-
-    let mut line = String::new();
-    if io::stdin().read_line(&mut line)? == 0 {
-        return Ok(None);
-    }
-    Ok(Some(line.as_bytes().first().copied().unwrap_or(b' ')))
-}
-
-fn clear_screen() {
-    if io::stdout().is_terminal() {
-        print!("\x1b[2J\x1b[H");
-    } else {
-        println!("\n----------------------------------------");
-    }
-}
-
-fn colorize(text: &str, ansi_color: &str) -> String {
-    if io::stdout().is_terminal() {
-        format!("\x1b[{ansi_color}m{text}\x1b[0m")
-    } else {
-        text.to_owned()
-    }
-}
-
-struct ActionFeedback {
+pub(super) struct ActionFeedback {
     action: Option<Action>,
     from: Cell,
     target: Option<Cell>,
@@ -208,112 +315,48 @@ impl<B> Demo for CamperDemo<B>
 where
     B: FnMut(CamperStatus) -> Option<Vec<CamperBehaviour>> + 'static,
 {
-    fn render(&self) -> io::Result<()> {
+    fn visuals(&self) -> DemoVisuals {
         let volatile = self.status.getref_volatile_states();
         let hard = self.status.getref_hard_states();
         let fixed = self.status.getref_fixed_states();
-        let mut overlays = HashMap::new();
-        overlays.insert(volatile.position, '@');
-
-        let mut visible_ships = hard.ship_los.iter().collect::<Vec<_>>();
-        visible_ships.sort_by_key(|(ship, _)| **ship);
-        for (ship, position) in visible_ships {
-            overlays
-                .entry(*position)
-                .or_insert_with(|| ship_symbol(*ship));
-        }
-        if let Some(target) = hard.target_island {
-            overlays.entry(target).or_insert('T');
-        }
-        if let Some(action) = &self.last_action {
-            if action.from != volatile.position
-                && matches!(action.action, Some(Action::Move { .. }))
-            {
-                overlays.entry(action.from).or_insert('>');
-            }
-            if let Some(target) = action.target {
-                overlays.entry(target).or_insert('*');
-            }
-        }
-
-        let target = hard
-            .target_island
-            .map(|cell| colorize(&position_text(cell), "1;33"))
-            .unwrap_or_else(|| colorize("none", "2"));
-        let behavior = self
-            .last_behavior
-            .map(|behavior| colorize(&behavior.to_string(), "1;35"))
-            .unwrap_or_else(|| colorize("none", "2"));
-        println!(
-            "{} | {} | target {} | last behavior {}",
-            colorize(&format!("Round {}", volatile.round), "1;36"),
-            colorize(
-                &format!("Camper @{}", position_text(volatile.position)),
-                "1;36"
-            ),
-            target,
-            behavior
-        );
-        chart::generation::show_terrain_gen_with_overlay(&fixed.map, &fixed.params, &overlays);
-        println!(
-            "Legend: {} camper, {} other ships, {} target island, {} previous move",
-            colorize("@", "1;36"),
-            colorize("A-Z", "1;31"),
-            colorize("T", "1;30;43"),
-            colorize(">", "1;35")
-        );
-        let mut enemy_health = hard.ship_los.keys().collect::<Vec<_>>();
-        enemy_health.sort();
-        if !enemy_health.is_empty() {
-            let health = enemy_health
-                .iter()
-                .map(|ship| {
-                    format!(
-                        "{}: {} HP",
-                        ship_symbol(**ship),
-                        self.enemy_health
-                            .get(*ship)
-                            .copied()
-                            .unwrap_or(ENEMY_STARTING_HEALTH)
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(" | ");
-            println!("Enemy health: {}", colorize(&health, "1;31"));
-        }
-        if let Some(action) = &self.last_action {
-            let action_color = match action.action {
-                Some(Action::Move { .. }) => "1;32",
-                Some(Action::Bombard { .. }) => "1;31",
-                Some(Action::Hold) => "2",
-                _ => "1;37",
-            };
-            println!(
-                "{} (round {:?}): {} | {}; from {}, target {}",
-                colorize("Last action", "1;36"),
-                self.last_action_round,
-                action.description,
-                colorize(&format!("{:?}", action.action), action_color),
-                position_text(action.from),
-                action
-                    .target
-                    .map(position_text)
-                    .unwrap_or_else(|| "-".to_owned())
-            );
-        } else {
-            println!("{}", colorize("No action taken yet.", "2"));
-        }
-        if !self.notice.is_empty() {
-            let notice_color = if self.notice.starts_with("Event 1: spawned") {
-                "1;32"
-            } else if self.notice.starts_with("Event 1:") {
-                "1;31"
+        let ship_target = self.last_action.as_ref().and_then(|action| {
+            if let Some(Action::Bombard { target }) = action.action {
+                hard.ship_los
+                    .get(&target)
+                    .copied()
+                    .map(|position| (position, DemoMapMarkerKind::BombardTarget))
             } else {
-                "1;33"
-            };
-            println!("{}", colorize(&self.notice, notice_color));
-        }
-        Ok(())
+                None
+            }
+        });
+        visuals_for(
+            &fixed.map,
+            volatile.position,
+            hard.ship_los.values().copied(),
+            hard.target_island,
+            ship_target,
+            self.last_action.as_ref(),
+        )
+    }
+
+    fn log_message(&self) -> String {
+        let volatile = self.status.getref_volatile_states();
+        let hard = self.status.getref_hard_states();
+        format!(
+            "Round {} | Camper @{} | island target {:?} | behavior {} | {}{}",
+            volatile.round,
+            position_text(volatile.position),
+            hard.target_island.map(position_text),
+            self.last_behavior
+                .map(|behavior| behavior.to_string())
+                .unwrap_or_else(|| "none".to_owned()),
+            last_action_log(self.last_action.as_ref(), self.last_action_round),
+            if self.notice.is_empty() {
+                String::new()
+            } else {
+                format!(" | {}", self.notice)
+            }
+        )
     }
 
     fn step_round(&mut self) -> io::Result<()> {
@@ -613,10 +656,6 @@ fn spawn_visible_ship(status: &mut CamperStatus) -> Result<(ShipId, Cell), Strin
     Ok((ship, position))
 }
 
-fn ship_symbol(ship: ShipId) -> char {
-    char::from_u32('A' as u32 + (ship.0.saturating_sub(1) % 26) as u32).unwrap_or('S')
-}
-
 fn position_text(position: Cell) -> String {
     format!("({}, {})", position.q, position.r)
 }
@@ -848,7 +887,10 @@ mod tests {
     use messages::messages::info_types::Action;
     use shared::{IslandId, Params, ShipId};
 
-    use super::{CamperDemo, Demo, ENEMY_STARTING_HEALTH, spawn_visible_ship};
+    use super::{
+        ActionFeedback, CamperDemo, Demo, DemoMapMarkerKind, ENEMY_STARTING_HEALTH,
+        spawn_visible_ship, visuals_for,
+    };
     use crate::ship_btrees::camper::{CamperStatus, FixedStates, HardStates, VolatileStates};
 
     fn make_demo<B>(status: CamperStatus, brain: B) -> CamperDemo<B>
@@ -885,6 +927,55 @@ mod tests {
             map,
             weather_seed: 42,
         }
+    }
+
+    #[test]
+    fn scene_visuals_include_map_terrain_ships_and_action_targets() {
+        let player = Cell { q: 0, r: 0 };
+        let enemy_position = Cell { q: 1, r: 0 };
+        let island = Cell { q: 0, r: 1 };
+        let action_target = Cell { q: -1, r: 1 };
+        let map = HashMap::from([
+            (player, Terrain::Clear),
+            (enemy_position, Terrain::Clear),
+            (island, Terrain::Island(IslandId(4))),
+            (action_target, Terrain::Cliff),
+        ]);
+        let action = ActionFeedback {
+            action: Some(Action::Bombard { target: ShipId(2) }),
+            from: player,
+            target: Some(action_target),
+            description: "bombarded".to_owned(),
+        };
+
+        let visuals = visuals_for(
+            &map,
+            player,
+            [enemy_position],
+            Some(island),
+            None,
+            Some(&action),
+        );
+
+        assert_eq!(visuals.map.tiles.len(), 4);
+        assert!(visuals.map.tiles.iter().any(|tile| tile.q == island.q
+            && tile.r == island.r
+            && tile.terrain == super::MapTerrain::Island));
+        assert!(visuals.markers.markers.contains(&super::DemoMapMarker {
+            q: player.q,
+            r: player.r,
+            kind: DemoMapMarkerKind::Player,
+        }));
+        assert!(visuals.markers.markers.contains(&super::DemoMapMarker {
+            q: enemy_position.q,
+            r: enemy_position.r,
+            kind: DemoMapMarkerKind::Enemy,
+        }));
+        assert!(visuals.markers.markers.contains(&super::DemoMapMarker {
+            q: action_target.q,
+            r: action_target.r,
+            kind: DemoMapMarkerKind::BombardTarget,
+        }));
     }
 
     #[test]

@@ -7,7 +7,10 @@ use geometry::{Cell, Terrain};
 use messages::messages::info_types::Action;
 use shared::{IslandId, Round, ShipId};
 
-use super::{ActionFeedback, Demo, colorize, position_text, ship_symbol};
+use super::{
+    ActionFeedback, Demo, DemoMapMarkerKind, DemoVisuals, last_action_log, position_text,
+    visuals_for,
+};
 use crate::{
     ship_behaviours::pathfind::pathfind,
     ship_btrees::{
@@ -81,104 +84,40 @@ impl<B> Demo for StalkerDemo<B>
 where
     B: FnMut(StalkerStatus) -> Option<Vec<StalkerBehaviour>> + 'static,
 {
-    fn render(&self) -> io::Result<()> {
+    fn visuals(&self) -> DemoVisuals {
         let volatile = self.status.getref_volatile_states();
         let hard = self.status.getref_hard_states();
         let fixed = self.status.getref_fixed_states();
-        let mut overlays = HashMap::new();
-        overlays.insert(volatile.position, '@');
+        visuals_for(
+            &fixed.map,
+            volatile.position,
+            self.enemies.values().map(|enemy| enemy.position),
+            hard.target_island,
+            hard.target_position
+                .map(|position| (position, DemoMapMarkerKind::ActionTarget)),
+            self.last_action.as_ref(),
+        )
+    }
 
-        let mut enemies = self.enemies.iter().collect::<Vec<_>>();
-        enemies.sort_by_key(|(ship, _)| **ship);
-        for (ship, enemy) in enemies {
-            overlays
-                .entry(enemy.position)
-                .or_insert_with(|| ship_symbol(*ship));
-        }
-        if let Some(target) = hard.target_island {
-            overlays.entry(target).or_insert('T');
-        }
-        if let Some(target) = hard.target_position {
-            overlays.entry(target).or_insert('*');
-        }
-        if let Some(action) = &self.last_action {
-            if action.from != volatile.position
-                && matches!(action.action, Some(Action::Move { .. }))
-            {
-                overlays.entry(action.from).or_insert('>');
-            }
-            if let Some(target) = action.target {
-                overlays.entry(target).or_insert('*');
-            }
-        }
-
-        let target = hard
-            .target_ship
-            .map(|ship| format!("{ship:?}"))
-            .unwrap_or_else(|| "none".to_owned());
-        let behavior = self
-            .last_behavior
-            .map(|behavior| colorize(&behavior.to_string(), "1;35"))
-            .unwrap_or_else(|| colorize("none", "2"));
-        println!(
-            "{} | {} @{} | hull {} | target {} | last behavior {}",
-            colorize(&format!("Round {}", volatile.round), "1;36"),
-            colorize("Stalker", "1;36"),
+    fn log_message(&self) -> String {
+        let volatile = self.status.getref_volatile_states();
+        let hard = self.status.getref_hard_states();
+        format!(
+            "Round {} | Stalker @{} | target {:?} | hull {} | behavior {} | {}{}",
+            volatile.round,
             position_text(volatile.position),
+            hard.target_ship,
             hard.hull,
-            target,
-            behavior
-        );
-        chart::generation::show_terrain_gen_with_overlay(&fixed.map, &fixed.params, &overlays);
-        println!(
-            "Legend: {} stalker, {} other ships, {} island target, {} enemy target, {} previous move",
-            colorize("@", "1;36"),
-            colorize("A-Z", "1;31"),
-            colorize("T", "1;30;43"),
-            colorize("*", "1;31"),
-            colorize(">", "1;35")
-        );
-        println!(
-            "Special actions: {} spawn island-route ship | {} spawn random-route ship | {} spawn weaker ship",
-            colorize("1", "1;33"),
-            colorize("2", "1;33"),
-            colorize("3", "1;33")
-        );
-        if !self.enemies.is_empty() {
-            let mut health = self
-                .enemies
-                .iter()
-                .map(|(ship, enemy)| format!("{}: {} hull", ship_symbol(*ship), enemy.hull))
-                .collect::<Vec<_>>();
-            health.sort();
-            println!("Enemy hull: {}", colorize(&health.join(" | "), "1;31"));
-        }
-        if let Some(action) = &self.last_action {
-            let action_color = match action.action {
-                Some(Action::Move { .. }) => "1;32",
-                Some(Action::Bombard { .. }) => "1;31",
-                Some(Action::Hold) => "2",
-                _ => "1;37",
-            };
-            println!(
-                "{} (round {:?}): {} | {} | from {}, target {}",
-                colorize("Last action", "1;36"),
-                self.last_action_round,
-                action.description,
-                colorize(&format!("{:?}", action.action), action_color),
-                position_text(action.from),
-                action
-                    .target
-                    .map(position_text)
-                    .unwrap_or_else(|| "-".to_owned())
-            );
-        } else {
-            println!("{}", colorize("No action taken yet.", "2"));
-        }
-        if !self.notice.is_empty() {
-            println!("{}", colorize(&self.notice, "1;33"));
-        }
-        Ok(())
+            self.last_behavior
+                .map(|behavior| behavior.to_string())
+                .unwrap_or_else(|| "none".to_owned()),
+            last_action_log(self.last_action.as_ref(), self.last_action_round),
+            if self.notice.is_empty() {
+                String::new()
+            } else {
+                format!(" | {}", self.notice)
+            }
+        )
     }
 
     fn step_round(&mut self) -> io::Result<()> {
