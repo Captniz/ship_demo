@@ -1,2 +1,2 @@
 mod nearest_island;
-mod pathfind;
+pub(crate) mod pathfind;

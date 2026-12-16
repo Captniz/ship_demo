@@ -1,5 +1,8 @@
 //! This module contains the logic for generating a game map based on a given seed and parameters.
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    io::IsTerminal,
+};
 
 use geometry::{Cell, Terrain};
 use logging::{Fields, LogContext, Source, error, warn};
@@ -416,8 +419,20 @@ pub fn gen_and_check(param: &Params) -> HashMap<Cell, Terrain> {
 
 //TO BE MOVED - Put in some kind of debug
 // TEST PURPOSE
-fn show_terrain_gen(map: HashMap<Cell, Terrain>, par: &Params) {
+pub fn show_terrain_gen(map: HashMap<Cell, Terrain>, par: &Params) {
+    show_terrain_gen_with_overlay(&map, par, &HashMap::new());
+}
+
+/// Displays the terrain map with optional one-character entity overlays.
+///
+/// Overlay symbols replace the terrain symbol at their cell.
+pub fn show_terrain_gen_with_overlay(
+    map: &HashMap<Cell, Terrain>,
+    par: &Params,
+    overlays: &HashMap<Cell, char>,
+) {
     let rad = (par.archipelago_radius as i32) - 1;
+    let use_color = std::io::stdout().is_terminal();
     for r in -rad..=rad {
         let q_min = (-rad).max(-r - rad);
         let q_max = rad.min(-r + rad);
@@ -427,17 +442,41 @@ fn show_terrain_gen(map: HashMap<Cell, Terrain>, par: &Params) {
         }
 
         for q in q_min..=q_max {
-            let icon = match map.get(&Cell { q, r }) {
-                Some(terrain) => match terrain {
-                    Terrain::Clear => ".".to_string(),
-                    Terrain::Cliff => "#".to_string(),
-                    Terrain::Rock => "%".to_string(),
-                    Terrain::Island(id) => id.0.to_string(),
-                },
-                None => "?".to_string(),
-            };
+            let cell = Cell { q, r };
+            let icon =
+                overlays
+                    .get(&cell)
+                    .map(char::to_string)
+                    .unwrap_or_else(|| match map.get(&cell) {
+                        Some(Terrain::Clear) => ".".to_string(),
+                        Some(Terrain::Cliff) => "#".to_string(),
+                        Some(Terrain::Rock) => "%".to_string(),
+                        Some(Terrain::Island(id)) => id.0.to_string(),
+                        None => "?".to_string(),
+                    });
 
-            print!("{} ", icon);
+            if use_color {
+                let color = overlays
+                    .get(&cell)
+                    .map(|symbol| match symbol {
+                        '@' => "1;36",
+                        'T' => "1;30;43",
+                        '>' => "1;35",
+                        '*' => "1;37;41",
+                        'A'..='Z' => "1;31",
+                        _ => "1;37",
+                    })
+                    .unwrap_or_else(|| match map.get(&cell) {
+                        Some(Terrain::Clear) => "34",
+                        Some(Terrain::Cliff) => "37",
+                        Some(Terrain::Rock) => "90",
+                        Some(Terrain::Island(_)) => "1;33",
+                        None => "90",
+                    });
+                print!("\x1b[{color}m{icon}\x1b[0m ");
+            } else {
+                print!("{icon} ");
+            }
         }
 
         println!();
