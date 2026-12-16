@@ -1,3 +1,4 @@
+pub mod scammer;
 pub mod stalker;
 pub mod traitor;
 

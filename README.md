@@ -8,7 +8,7 @@ cargo run --bin demo-play
 ```
 
 Press **Space** to advance one round, **1–9** to trigger the current demo's
-events, **D** to switch between Camper, Stalker, and Traitor, and **Q** or
+events, **D** to switch between Camper, Stalker, Traitor, and Scammer, and **Q** or
 **Escape** to quit. **F1** toggles the free camera. The console shows the
 current state, evaluated behavior, and last action.
 
@@ -49,11 +49,37 @@ already refused.
 **Event 1** spawns a stationary ship that refuses the alliance; **2** spawns a
 roaming ship that accepts it.
 
+### Scammer
+
+The Scammer sails and moors from island to island. On every round, it sends
+three letters alongside its normal action, one to each of three enemy ships.
+Recipient order rotates, and every letter carries four identical clues that
+point to a random coastal decoy called the **Rick Cell**. That shoreline cell
+cannot be the real treasure location under the map-generation rules. The demo
+logs each letter's recipient, clue contents, and text; it does not apply or
+evaluate clues. Every fifth round, if no alliance is active and an enemy is
+visible, it proposes an alliance to the visible ship nearest its current
+treasure estimate. For this clue-free demo, that estimate is the clear-water
+cell nearest the map center. **Event 1** schedules breaking the current
+alliance for the next round. The demo has alliance targets accept proposals so
+the break-alliance interaction can be demonstrated.
+
+The letter text references the Rick Astley song and says the recipient has
+been rickrolled; the song lyrics themselves are not reproduced.
+
+#### Phase 2 — Harvest (planned)
+
+The Scammer will keep incoming ship clues as rumors, but trust only clues
+obtained from islands. It will compare rumors with genuine clues; if a sender's
+clue contradicts the trusted island clues, the sender is marked as a liar and
+the Scammer ignores that ship's information. Phase 2 is documented here but is
+not implemented in the demo.
+
 ## Islands, wind, and demo scope
 
 Islands heal ships in the game. Ships in these behavior demos use islands as
 patrol or camping destinations; hull recovery is not currently simulated by
-the Camper, Stalker, or Traitor demos.
+the Camper, Stalker, Traitor, or Scammer demos.
 
 Ships move only through clear-water cells and cannot sail in the wind's
 direction. When the wind blocks a direct course, the console notes that the
