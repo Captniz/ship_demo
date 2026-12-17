@@ -137,7 +137,7 @@ fn target_roamed_too_long(status: &StalkerStatus) -> BTOutcome<StalkerBehaviour>
     let volatile = status.getref_volatile_states();
     let roamed_too_long = hard
         .stalking_started_round
-        .is_some_and(|round| volatile.round.saturating_sub(round) >= 30);
+        .is_some_and(|round| volatile.round.saturating_sub(round) >= 20);
 
     if roamed_too_long {
         BTOutcome::Success
@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn follows_an_equal_hull_target_until_a_trigger_is_met() {
-        let initial = status(29);
+        let initial = status(19);
         let mut brain = gen_stalker(initial.clone());
 
         assert_eq!(brain(initial), Some(vec![StalkerBehaviour::FollowTarget]));
@@ -319,7 +319,14 @@ mod tests {
 
     #[test]
     fn identifies_roaming_time_as_the_bombard_trigger() {
-        let initial = status(30);
+        let before_threshold = status(19);
+        let mut brain = gen_stalker(before_threshold.clone());
+        assert_eq!(
+            brain(before_threshold),
+            Some(vec![StalkerBehaviour::FollowTarget])
+        );
+
+        let initial = status(20);
         let mut brain = gen_stalker(initial.clone());
 
         assert_eq!(brain(initial), Some(vec![StalkerBehaviour::BombardRoam]));
@@ -372,7 +379,7 @@ mod tests {
             island_trigger.getref_fixed_states().clone(),
         );
 
-        let roaming_trigger = status(30);
+        let roaming_trigger = status(20);
 
         let mut health_trigger = status(1);
         let mut hard = health_trigger.getref_hard_states().clone();

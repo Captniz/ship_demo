@@ -269,7 +269,7 @@ where
     }
 
     fn switch_demo(&self) -> io::Result<Box<dyn Demo>> {
-        Ok(Box::new(super::new_camper_demo()?))
+        Ok(Box::new(super::ace::new_ace_demo()?))
     }
 }
 
