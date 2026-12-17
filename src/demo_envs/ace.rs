@@ -160,6 +160,10 @@ where
         )
     }
 
+    fn special_actions(&self) -> &'static str {
+        "1: Spawn a low-hull ship in vision.\n2: Spawn a ship in vision and damage Ace.\n3: Heal Ace.\n4: Spawn a randomly moving ship with Ace's hull.\n5: Spawn a ship outside vision.\n6: Jump to round 299."
+    }
+
     fn step_round(&mut self) -> io::Result<()> {
         let round = self.status.getref_volatile_states().round;
         let evaluated = (self.brain)(self.status.clone())

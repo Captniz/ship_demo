@@ -38,6 +38,9 @@ pub trait Demo: 'static {
     /// Return a concise line for the in-app debug console.
     fn log_message(&self) -> String;
 
+    /// Return the numbered, demo-specific event descriptions for terminal output.
+    fn special_actions(&self) -> &'static str;
+
     /// Advance the demo by one round.
     fn step_round(&mut self) -> io::Result<()>;
 
@@ -111,6 +114,7 @@ fn log_initial_state(
         &console,
     );
     print_terminal_log("MAP LEGEND", marker_legend);
+    print_terminal_log("SPECIAL ACTIONS", session.0.special_actions());
     let message = session.0.log_message();
     console_log(&message, Color::WHITE, &mut commands, &console);
     print_terminal_log("DEMO STATE", &message);
@@ -147,13 +151,17 @@ fn handle_demo_keys(
     .map(|index| index as u8 + 1);
 
     let mut error = None;
+    let mut demo_switched = false;
     if keyboard.just_pressed(KeyCode::Space) {
         error = session.0.step_round().err();
     } else if let Some(event) = event {
         session.0.trigger_event(event);
     } else if keyboard.just_pressed(KeyCode::KeyD) {
         match session.0.switch_demo() {
-            Ok(next_demo) => session.0 = next_demo,
+            Ok(next_demo) => {
+                session.0 = next_demo;
+                demo_switched = true;
+            }
             Err(switch_error) => error = Some(switch_error),
         }
     } else {
@@ -169,6 +177,9 @@ fn handle_demo_keys(
     );
     console_log(&message, Color::WHITE, &mut commands, &console);
     print_terminal_log("DEMO UPDATE", &message);
+    if demo_switched {
+        print_terminal_log("SPECIAL ACTIONS", session.0.special_actions());
+    }
 }
 
 fn print_terminal_log(title: &str, message: &str) {
@@ -417,6 +428,10 @@ where
                 format!(" | {}", self.notice)
             }
         )
+    }
+
+    fn special_actions(&self) -> &'static str {
+        "1: Spawn an enemy ship within vision and bombard range."
     }
 
     fn step_round(&mut self) -> io::Result<()> {

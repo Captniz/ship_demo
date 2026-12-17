@@ -120,6 +120,10 @@ where
         )
     }
 
+    fn special_actions(&self) -> &'static str {
+        "1: Spawn a ship that visits islands.\n2: Spawn a randomly moving ship.\n3: Spawn a weaker ship in view."
+    }
+
     fn step_round(&mut self) -> io::Result<()> {
         let round = self.status.getref_volatile_states().round;
         let mut action = None;

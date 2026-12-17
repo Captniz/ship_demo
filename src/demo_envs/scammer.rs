@@ -192,6 +192,10 @@ where
         )
     }
 
+    fn special_actions(&self) -> &'static str {
+        "1: Break the current alliance on the next round."
+    }
+
     fn step_round(&mut self) -> io::Result<()> {
         let round = self.status.getref_volatile_states().round;
         let mut action = None;
